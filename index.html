@@ -3,6 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="学习利器">
 <title>⚡ 全科超级学习利器 v4.0</title>
 <script>window.MathJax={tex:{inlineMath:[['$','$'],['\\(','\\)']],displayMath:[['$$','$$']]}};</script>
 <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js" async></script>
@@ -54,6 +57,7 @@ img.preview{max-width:100%;border-radius:10px;margin-top:8px}
 <button onclick="go('study',this)">🦉 学霸工具</button>
 <button onclick="go('mathlab',this)">📐 数学实验</button>
 <button onclick="go('ggb',this)">🧮 GeoGebra</button>
+<button onclick="go('geo3d',this)">🧊 立体几何3D</button>
 <button onclick="go('lab',this)">🔬 2D实验</button>
 <button onclick="go('lab3d',this)">🪐 3D实验</button>
 <button onclick="go('quiz',this)">🎯 出题</button>
@@ -169,6 +173,24 @@ img.preview{max-width:100%;border-radius:10px;margin-top:8px}
 </div>
 </section>
 
+<section id="geo3d" class="page">
+<div class="card"><h2>🧊 立体几何 3D 解题（上传题目 → 自动生成可旋转三维图 + 分步讲解）</h2>
+<div class="row">
+<button class="act" onclick="qs('#geoFile').click()">🖼 上传题目图片</button>
+<input type="file" id="geoFile" accept="image/*" hidden onchange="onGeoImg(this)">
+<button class="sub" onclick="qs('#geoText').value='';geoImg=null;qs('#geoPrev').style.display='none'">清空</button>
+</div>
+<textarea id="geoText" placeholder="也可直接输入题目文字，如：正方体ABCD-A1B1C1D1棱长为2，求异面直线AC与BD1所成的角…" style="width:100%;min-height:80px"></textarea>
+<img id="geoPrev" class="preview" style="display:none">
+<div class="row"><button class="act" onclick="solveGeo3D()">🚀 生成3D图 + 分步解答</button>
+<button class="sub" onclick="speak(lastText)">🔊 朗读</button>
+<button class="sub" onclick="reGeo3D()">🔄 仅重画3D图</button></div>
+<div id="ggb3dDiv" style="background:#fff;border-radius:10px;min-height:420px;margin-top:8px"></div>
+<p class="hint">复用已加载的 GeoGebra（3D 模式），无需其他框架。三维图可手指拖动旋转、缩放；AI 自动建系、定点、连线画出几何体，配合下方分步解答理解。</p>
+<div class="out" id="geoOut">支持正方体、长方体、棱锥、棱柱、球等立体几何题：自动建系、定点、连线，并给出每一步依据。</div>
+</div>
+</section>
+
 <section id="lab" class="page">
 <div class="card"><h2>🚀 抛体运动</h2>
 <div class="row"><label>初速度 <span id="v0v">25</span> m/s</label><input type="range" id="v0" min="5" max="50" value="25" oninput="qs('#v0v').textContent=this.value">
@@ -263,6 +285,7 @@ img.preview{max-width:100%;border-radius:10px;margin-top:8px}
 <div class="row"><label><input type="checkbox" id="cfgMulti"> 多图直传（视觉模型支持多张图时勾选；不勾则自动拼图，最稳妥）</label></div>
 <div class="row"><button class="act" onclick="saveCfg()">保存配置</button></div>
 <p class="hint">智谱 open.bigmodel.cn 免费；硅基流动 siliconflow.cn 注册送额度；OpenRouter openrouter.ai 带 :free 后缀的模型免费（模型名以各平台官网为准）。被限流就换一家，Key 只存你本机。</p>
+<p class="hint">🃏 想用牌局概率分析器？<a href="cards.html" style="color:#8fa6ff">点这里打开 cards.html</a>（与本页共用 API 配置）。</p>
 </div>
 </section>
 </main>
@@ -272,7 +295,7 @@ const qs=s=>document.querySelector(s);
 let lastText="",lastQuestion="",lastPhotoProblem="";
 
 /* ---------- 导航 ---------- */
-function go(id,btn){document.querySelectorAll('.page').forEach(p=>p.classList.remove('show'));qs('#'+id).classList.add('show');document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active'));btn.classList.add('active');if(id==='lab3d')init3D();if(id==='mathlab')drawFx();if(id==='study')renderWrong();}
+function go(id,btn){document.querySelectorAll('.page').forEach(p=>p.classList.remove('show'));qs('#'+id).classList.add('show');document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active'));btn.classList.add('active');if(id==='lab3d')init3D();if(id==='mathlab')drawFx();if(id==='study')renderWrong();if(id==='geo3d')loadGGB3D();}
 
 /* ---------- 通用 API ---------- */
 const PRESETS={
@@ -527,6 +550,48 @@ async function aiGGB(){
     let n=0;const tm=setInterval(()=>{n++;if(ggbReady){clearInterval(tm);runGGB(cmds);qs('#ggbOut').innerHTML='✅ 已画进画板！生成的指令：<br>'+cmds.join('<br>');}else if(n>40){clearInterval(tm);}},500);
   }
 }
+
+/* ---------- 立体几何 3D 解题（复用 GeoGebra 3D） ---------- */
+let geoImg=null,ggb3dReady=false,lastGeoCmds=[];
+function onGeoImg(inp){const f=inp.files[0];if(!f)return;const rd=new FileReader();rd.onload=e=>{geoImg=e.target.result;qs('#geoPrev').src=geoImg;qs('#geoPrev').style.display='block';};rd.readAsDataURL(f);}
+function loadGGB3D(cb){
+  if(!window.GGBApplet){qs('#geoOut').textContent='⚠️ GeoGebra 库加载中，稍等几秒再试';return;}
+  if(ggb3dReady&&window.ggb3dApplet){cb&&cb();return;}
+  qs('#ggb3dDiv').innerHTML='';
+  const w=Math.min(910,qs('#ggb3dDiv').clientWidth||910);
+  const app=new GGBApplet({appName:'3d',id:'ggb3dApplet',width:w,height:420,language:'zh-CN',showToolBar:false,showAlgebraInput:false,showMenuBar:false,appletOnLoad:function(){ggb3dReady=true;cb&&cb();}},true);
+  app.inject('ggb3dDiv');
+}
+function runGeo(cmds){
+  if(!ggb3dReady||!window.ggb3dApplet)return;
+  try{ggb3dApplet.reset();}catch(e){}
+  cmds.forEach(c=>{c=c.trim();if(c)try{ggb3dApplet.evalCommand(c);}catch(e){}});
+}
+function parseGeoCmds(t){
+  const m=t.split(/===\s*GGB\s*===/i);
+  const block=m.length>1?m[1]:t;
+  return block.replace(/```[a-z]*\n?/gi,'').split('\n').map(l=>l.trim()).filter(l=>l&&!/^[#\u4e00-\u9fa5]/.test(l)&&/[=(]/.test(l));
+}
+async function solveGeo3D(){
+  const txt=qs('#geoText').value.trim();
+  if(!geoImg&&!txt){alert('请上传题目图片或输入题目文字');return;}
+  loadGGB3D();
+  const ask=`你是立体几何老师。${txt?'题目：'+txt:'图片中是一道立体几何题。'}请完成两部分，中间用单独一行"===GGB==="分隔：\n第一部分（分隔线之前）：完整转写题目（若来自图片）并给出极详细分步解答，每步标【第N步】并说明依据的定理/公式，公式用LaTeX行内$...$，最后给出最终答案。\n第二部分（分隔线之后）：仅输出 GeoGebra 3D 作图指令，每行一条，禁止任何解释文字与markdown标记。要求：建立合适的空间直角坐标，用形如 A=(x,y,z) 定义关键点，用 Polygon/Segment/Prism/Pyramid/Sphere/Line 等英文命令画出题目几何体以及所求的关键线段/角，命令名一律用英文。`;
+  let resp;
+  if(geoImg){
+    resp=await callAI([{role:'user',content:[{type:'image_url',image_url:{url:geoImg}},{type:'text',text:ask}]}],true,qs('#geoOut'));
+  }else{
+    resp=await callAI([{role:'user',content:ask}],false,qs('#geoOut'));
+  }
+  if(!resp)return;
+  const parts=resp.split(/===\s*GGB\s*===/i);
+  qs('#geoOut').innerHTML=(parts[0]||resp).replace(/[#*\\]/g,'').replace(/\n/g,'<br>');
+  if(window.MathJax&&MathJax.typesetPromise)MathJax.typesetPromise([qs('#geoOut')]);
+  lastGeoCmds=parseGeoCmds(resp);
+  let n=0;const tm=setInterval(()=>{n++;if(ggb3dReady){clearInterval(tm);runGeo(lastGeoCmds);}else if(n>40)clearInterval(tm);},500);
+  if(lastText)speak('解答完成，'+lastText.slice(0,200));
+}
+function reGeo3D(){if(!lastGeoCmds.length){alert('请先点「生成3D图 + 分步解答」一次');return;}loadGGB3D(()=>runGeo(lastGeoCmds));}
 
 /* ---------- 2D 物理动画 ---------- */
 const c1=qs('#c1'),x1=c1.getContext('2d');let projs=[];
